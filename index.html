@@ -582,7 +582,7 @@ body.previewing tw-passage { outline: 4px dashed rgba(255, 159, 67, 0.6); outlin
   #teacher-bar button { font-size: 13px; padding: 5px 10px; }
 }
 
-/* ===== 15. 防作弊：跳出畫面鎖定 ===== */
+/* ===== 15. 學生作答時禁止複製題目與選項 ===== */
 body.no-copy tw-passage h2,
 body.no-copy tw-passage h3,
 body.no-copy tw-passage p,
@@ -598,72 +598,6 @@ input, textarea {
   -webkit-user-select: text;
   user-select: text;
   -webkit-touch-callout: default;
-}
-.opts.cheat-locked .opt {
-  opacity: 0.38;
-  cursor: not-allowed;
-  pointer-events: none;
-  filter: grayscale(0.35);
-  transform: none;
-}
-.cheat-lock-note {
-  margin: 10px 0 4px;
-  padding: 10px 14px;
-  border-radius: 10px;
-  background: rgba(180, 30, 40, 0.88);
-  border: 1px solid #ff8a80;
-  color: #fff;
-  font-weight: bold;
-  text-align: center;
-  text-shadow: none;
-}
-#cheat-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  display: none;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  background: rgba(8, 4, 6, 0.72);
-  box-sizing: border-box;
-}
-#cheat-overlay.show { display: flex; }
-.cheat-card {
-  width: min(420px, 100%);
-  max-height: calc(100vh - 32px);
-  overflow: auto;
-  padding: 22px 20px 18px;
-  border-radius: 20px;
-  background: linear-gradient(180deg, #3a1014 0%, #1a0b0d 100%);
-  border: 3px solid #ff5252;
-  box-shadow: 0 16px 50px rgba(0, 0, 0, 0.55), 0 0 0 6px rgba(255, 82, 82, 0.18);
-  color: #fff;
-  text-align: center;
-  font-family: var(--font);
-}
-.cheat-card svg { width: 168px; height: 148px; display: block; margin: 0 auto 8px; }
-.cheat-card h2 {
-  margin: 4px 0 8px;
-  font-size: 2.1em;
-  letter-spacing: 0.08em;
-  color: #ff5252;
-  text-shadow: 0 2px 0 #000, 0 0 18px rgba(255, 82, 82, 0.55);
-}
-.cheat-card p { margin: 0 0 16px; color: #ffe8e8; line-height: 1.55; font-size: 1.02em; }
-.cheat-card button {
-  padding: 8px 18px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.45);
-  background: rgba(255, 255, 255, 0.12);
-  color: #fff;
-  font-size: 0.95em;
-  cursor: pointer;
-}
-@media (max-width: 640px) {
-  .cheat-card { padding: 18px 14px 14px; border-radius: 16px; }
-  .cheat-card svg { width: 140px; height: 124px; }
-  .cheat-card h2 { font-size: 1.7em; }
 }
 
 /* ===== 16. 每題倒數計時 ===== */
@@ -793,7 +727,7 @@ function label(name) {
 // ---------- 2. 狀態 ----------
 var me      = null;                   // 目前登入的人 { id, name, key }（key 只有老師有）；每次打開都要重新登入
 var answers = {};                     // 自己每題的答案 { "1": "C" }
-var locked  = load("locked", {});     // 跳出畫面被鎖定的題目 { "1": true }；重新整理仍有效
+try { sessionStorage.removeItem("twq-locked"); } catch (e) {}   // 舊的跳出鎖定不再使用，避免殘留狀態擋住作答
 var lastMe  = load("me", null);       // 這個分頁上次登入的人：重新整理後輸入「同一個綽號」就接著玩，不會被算成兩個人
 var round   = load("round", null);    // 目前場次（老師按「重新開始」會換）
 var progress = online ? null : "";    // 老師開放到哪一頁；"" = 大廳；null = 還沒連上
@@ -927,10 +861,7 @@ function update(extra, force) {     // force：老師操作的回應一定採用
 function receive(d) {
   if (round !== null && String(d.round) !== String(round)) {
     answers = {};                                         // 老師按了「重新開始」→ 清掉舊答案
-    locked = {};                                          // 新的一場也清掉跳出鎖定
     save("answers", answers);
-    save("locked", locked);
-    hideCheatOverlay();
     for (var tq = 1; tq <= qCount; tq++) { clearDeadline(tq); }
     if (me && !me.key) {                                  // 重新加入新的一場
       post({ type: "join" });
@@ -990,20 +921,16 @@ function login() {
   }
   if (me && !me.key) {
     me = { id: me.id, name: name };                           // 「改綽號」：還是同一個人
-    locked = load("locked", locked);
   } else if (lastMe && lastMe.name === name && round !== null && String(lastMe.round) === String(round)) {
     me = { id: lastMe.id, name: name };                       // 重新整理後輸入同一個綽號：接著玩
     answers = load("answers", {});
-    locked = load("locked", {});
   } else {
     me = { id: "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: name };   // 新同學
     answers = {};
-    locked = {};
   }
   lastMe = { id: me.id, name: me.name, round: round };
   save("me", lastMe);
   save("answers", answers);
-  save("locked", locked);
   post({ type: "join" }).then(function () { update(); });
   goTo(online ? home() : LOBBY);
 }
@@ -1050,7 +977,7 @@ document.addEventListener("keydown", function (e) {      // 輸入綽號後按 E
 function answer(opt) {
   var info = pageInfo(current);
   if (!info || info.type !== "題目" || !me || isTeacher()) return;
-  if (answers[info.q] || locked[info.q] || !canAnswer(info.q)) return;
+  if (answers[info.q] || !canAnswer(info.q)) return;
   var letter = LETTERS[$$(".opts .opt", pageEl()).indexOf(opt)];
   if (!letter) return;
   answers[info.q] = letter;
@@ -1191,7 +1118,7 @@ function render() {
   renderQuestionTimer(page);
   renderChart(page);
   renderTeacherBar();
-  syncCheatUi(page);
+  syncCopyGuard();
 }
 setInterval(render, 300);
 
@@ -1237,22 +1164,9 @@ function renderOptions(page) {
   var wrap = $(".opts", page);
   if (!info || !opts.length) return;
   var mine = answers[info.q];
-  var cheatLocked = !isTeacher() && !!locked[info.q];
-  var closed = !isTeacher() && (!!mine || !canAnswer(info.q) || cheatLocked);   // 作答完、時間到、或跳出鎖定：其他選項變淡
+  var closed = !isTeacher() && (!!mine || !canAnswer(info.q));   // 作答完或時間到：其他選項變淡
   wrap.classList.toggle("answered", closed);
-  wrap.classList.toggle("cheat-locked", cheatLocked && !mine);
   opts.forEach(function (o, k) { o.classList.toggle("chosen", LETTERS[k] === mine); });
-  var note = $(".cheat-lock-note", page);
-  if (cheatLocked && !mine) {
-    if (!note) {
-      note = document.createElement("div");
-      note.className = "cheat-lock-note";
-      wrap.insertAdjacentElement("afterend", note);
-    }
-    note.textContent = "🚫 本題因跳出畫面已鎖定，下一題再給你答";
-  } else if (note) {
-    note.remove();
-  }
 }
 
 // 講解頁：答對看 bg-right、答錯看 bg-wrong，其他人看 bg（找不到圖就用 bg）
@@ -1464,8 +1378,7 @@ function renderChart(page) {
   // 題目頁：放在選項下面；講解頁：放在正確答案上面，一打開就先看到結果
   var opts = $(".opts", page), yes = $(".yes", page);
   if (opts) {
-    var after = $(".cheat-lock-note", page) || opts;
-    if (box.previousElementSibling !== after) { after.insertAdjacentElement("afterend", box); }
+    if (box.previousElementSibling !== opts) { opts.insertAdjacentElement("afterend", box); }
   } else if (yes || $(".traps", page)) {
     var anchor = $(".more-btn", page) || yes || $(".traps", page);
     if (box.nextElementSibling !== anchor) { anchor.insertAdjacentElement("beforebegin", box); }
@@ -1540,124 +1453,14 @@ function renderTeacherBar() {
   if (html !== lastBar) { tbar.innerHTML = html; lastBar = html; }
 }
 
-// ---------- 10. 防作弊：學生在作答中跳出畫面就鎖定本題 ----------
-var cheatOverlay = document.createElement("div");
-cheatOverlay.id = "cheat-overlay";
-cheatOverlay.setAttribute("role", "dialog");
-cheatOverlay.setAttribute("aria-modal", "true");
-cheatOverlay.innerHTML = "<div class='cheat-card'>"
-  + "<svg viewBox='0 0 200 176' aria-hidden='true'>"
-  + "<ellipse cx='100' cy='164' rx='62' ry='8' fill='rgba(0,0,0,.35)'/>"
-  + "<rect x='78' y='18' width='44' height='18' rx='6' fill='#ff1744'/>"
-  + "<rect x='86' y='10' width='28' height='12' rx='4' fill='#ff8a80'/>"
-  + "<circle class='siren-glow' cx='100' cy='52' r='34' fill='#ff5252' opacity='.28'/>"
-  + "<path d='M70 78c0-22 13-38 30-38s30 16 30 38v10H70V78z' fill='#ff1744'/>"
-  + "<path d='M78 78c0-16 9-28 22-28s22 12 22 28' fill='none' stroke='#ffcdd2' stroke-width='4'/>"
-  + "<rect x='64' y='86' width='72' height='12' rx='4' fill='#b71c1c'/>"
-  + "<circle cx='100' cy='118' r='28' fill='#ffcc80'/>"
-  + "<circle cx='90' cy='114' r='4' fill='#3e2723'/>"
-  + "<circle cx='112' cy='114' r='4' fill='#3e2723'/>"
-  + "<path d='M90 130c6 6 16 6 22 0' fill='none' stroke='#3e2723' stroke-width='3' stroke-linecap='round'/>"
-  + "<path d='M78 108c-10-2-16 6-12 12' fill='none' stroke='#ffcc80' stroke-width='8' stroke-linecap='round'/>"
-  + "<path d='M128 96l28-22' stroke='#ffcc80' stroke-width='8' stroke-linecap='round'/>"
-  + "<path d='M150 70l14-8 4 12-12 8z' fill='#ffcc80'/>"
-  + "<text x='100' y='160' text-anchor='middle' font-size='13' font-weight='700' fill='#ff8a80'>抓到了！</text>"
-  + "</svg>"
-  + "<h2>死作弊仔</h2>"
-  + "<p>抓到你跳出去偷查答案囉！這題先沒收，下一題再給你答～</p>"
-  + "<button type='button' class='cheat-dismiss'>我知道了，先看著</button>"
-  + "</div>";
-document.body.appendChild(cheatOverlay);
-
-var cheatDismissedQ = null;     // 學生關掉提示卡的那一題；鎖定仍在
-var cheatBlurTimer = null;
-var lastPointerAt = 0;
-
+// ---------- 10. 學生作答頁禁止複製 ----------
 function isStudent() { return !!me && !isTeacher(); }
 
-function watchingQuestion() {                   // 只有「學生＋未作答的開放題目頁」才監看跳出
-  if (!isStudent()) return 0;
-  var info = pageInfo(current);
-  if (!info || info.type !== "題目") return 0;
-  if (answers[info.q] || !canAnswer(info.q)) return 0;
-  return info.q;
-}
-
-function hideCheatOverlay() {
-  cheatOverlay.classList.remove("show");
-}
-
-function showCheatOverlay() {
-  cheatOverlay.classList.add("show");
-}
-
-function lockQuestionForLeave(q) {
-  if (!q || locked[q] || answers[q]) return;
-  locked[q] = true;
-  save("locked", locked);
-  cheatDismissedQ = null;
-  showCheatOverlay();
-  render();
-}
-
-function catchLeave() {
-  var q = watchingQuestion();
-  if (!q || locked[q]) return;
-  lockQuestionForLeave(q);
-}
-
-function syncCheatUi(page) {
+function syncCopyGuard() {
   var info = pageInfo(current);
   var onQuestion = !!(info && info.type === "題目");
   document.body.classList.toggle("no-copy", isStudent() && onQuestion);
-
-  var q = watchingQuestion();
-  var lockedHere = isStudent() && onQuestion && info && locked[info.q] && !answers[info.q];
-  if (!lockedHere || !canAnswer(info.q)) {
-    hideCheatOverlay();                         // 講解、下一題、已作答或時間到：收起提示卡
-    return;
-  }
-  if (cheatDismissedQ !== info.q) { showCheatOverlay(); }
-  if (page && !$(".cheat-lock-note", page) && $(".opts", page)) { renderOptions(page); }
 }
-
-cheatOverlay.addEventListener("click", function (e) {
-  if (e.target.closest(".cheat-dismiss") || e.target === cheatOverlay) {
-    var info = pageInfo(current);
-    cheatDismissedQ = info && info.q;
-    hideCheatOverlay();
-  }
-});
-
-document.addEventListener("pointerdown", function () { lastPointerAt = Date.now(); }, true);
-
-document.addEventListener("visibilitychange", function () {
-  if (document.hidden) { catchLeave(); }        // 切到其他 App、分頁、鏡頭／捷徑蓋住畫面
-});
-window.addEventListener("pagehide", function () { catchLeave(); });
-
-// iOS 捷徑／Google Lens 等覆蓋層常常不會讓 document.hidden 變 true，但會讓 window 失焦。
-// 延遲確認，避免點頁面內按鈕、叫出鍵盤這類短暫失焦誤判。
-window.addEventListener("blur", function () {
-  if (cheatBlurTimer) { clearTimeout(cheatBlurTimer); }
-  cheatBlurTimer = setTimeout(function () {
-    cheatBlurTimer = null;
-    if (!watchingQuestion()) return;
-    if (Date.now() - lastPointerAt < 500) return;          // 剛點過頁面內按鈕
-    var tag = document.activeElement && document.activeElement.tagName;
-    if (tag === "INPUT" || tag === "TEXTAREA") return;     // 正在輸入綽號／密碼
-    if (document.hidden || !document.hasFocus()) { catchLeave(); }
-  }, 450);
-});
-window.addEventListener("focus", function () {
-  if (cheatBlurTimer) { clearTimeout(cheatBlurTimer); cheatBlurTimer = null; }
-});
-window.addEventListener("pageshow", function () {
-  var info = pageInfo(current);
-  if (isStudent() && info && info.type === "題目" && locked[info.q] && !answers[info.q] && cheatDismissedQ !== info.q) {
-    showCheatOverlay();
-  }
-});
 
 document.addEventListener("copy", function (e) {
   if (document.body.classList.contains("no-copy") && !(e.target && e.target.closest && e.target.closest("input, textarea"))) {
